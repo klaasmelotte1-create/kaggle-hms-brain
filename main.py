@@ -5,51 +5,49 @@ import torch.nn.functional as F
 import torch.optim as optim
 from torch.utils.data import DataLoader
 
-# Importeer de bestanden die je net zelf hebt geschreven
-from dataset import HMSSpectrogramDataset
-from model import SimpleSpectrogramCNN
+# LET OP: We importeren NIET meer vanuit lokale bestanden,
+# omdat HMSSpectrogramDataset en SimpleSpectrogramCNN al in de vorige cellen zijn gedefinieerd.
 
-# 1. Lokale data inladen en filteren
-df = pd.read_csv("data/train.csv")
-lokale_ids = [100277663, 1000317312, 1000381196]  # VUL HIER JE EIGEN GEDOWNLOADE ID'S IN
-lokale_df = df[df['spectrogram_id'].isin(lokale_ids)]
+# 1. Dataset inladen
+df = pd.read_csv("/kaggle/input/competitions/hms-harmful-brain-activity-classification/train.csv")
 
-# 2. Dataset en DataLoader initialiseren
-dataset = HMSSpectrogramDataset(metadata_df=lokale_df, spectrogram_dir="data/train_spectrograms")
+dataset = HMSSpectrogramDataset(
+    metadata_df=df,
+    spectrogram_dir="/kaggle/input/competitions/hms-harmful-brain-activity-classification/train_spectrograms"
+)
 
-# De DataLoader hakt de data in groepjes van 2 en schudt ze (shuffle)
-dataloader = DataLoader(dataset, batch_size=2, shuffle=True)
+dataloader = DataLoader(dataset, batch_size=32, shuffle=True)
 
-# 3. Model, Loss en Optimizer klaarzetten
-model = SimpleSpectrogramCNN(num_classes=6)
+# 2. Hardware bepalen
+device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+print(f"Trainen op: {device}")
 
-# Kaggle gebruikt KL Divergence als metric, dus we trainen daar direct op
+# 3. Model initialiseren en naar GPU sturen
+model = SimpleSpectrogramCNN(num_classes=6).to(device)
+
 criterion = nn.KLDivLoss(reduction='batchmean')
-
-# De 'Adam' optimizer gaat de gewichten van het netwerk updaten (leren)
 optimizer = optim.Adam(model.parameters(), lr=0.001)
 
 # 4. De Trainingsloop
-print("Start lokale training (1 epoch)...")
-model.train()  # Zet het model in 'leer-modus'
+print("Start Kaggle training op de volledige dataset...")
+model.train()
 
 for batch_idx, (images, labels) in enumerate(dataloader):
-    # A: Maak het 'geheugen' van de optimizer leeg
-    optimizer.zero_grad()
+    # CRUCIAAL: Stuur de data naar de GPU (cuda)!
+    images = images.to(device)
+    labels = labels.to(device)
 
-    # B: Laat het model een voorspelling doen
+    optimizer.zero_grad()
     outputs = model(images)
 
-    # C: Zet ruwe output om naar log-kansen (een vereiste voor KLDivLoss in PyTorch)
     log_probs = F.log_softmax(outputs, dim=1)
-
-    # D: Bereken hoeveel de voorspelling afweek van de expert-labels (foutmarge)
     loss = criterion(log_probs, labels)
 
-    # E: Pas de wiskundige gewichten in het model aan om beter te worden (backpropagation)
     loss.backward()
     optimizer.step()
 
-    print(f"Batch {batch_idx + 1} verwerkt! Huidige foutmarge (Loss): {loss.item():.4f}")
+    # Print elke 100 batches een update om het overzichtelijk te houden
+    if batch_idx % 100 == 0:
+        print(f"Batch {batch_idx} verwerkt | Loss: {loss.item():.4f}")
 
-print("Pipeline succesvol getest! Klaar voor Kaggle.")
+print("Training voltooid!")
