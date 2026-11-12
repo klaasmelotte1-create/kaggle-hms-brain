@@ -1,20 +1,32 @@
 import pandas as pd
+import matplotlib.pyplot as plt
 
-# 1. Laad de overkoepelende metadata
+# 1. Data inladen
 df = pd.read_csv("data/train.csv")
-
-# 2. Definieer de ID van het gedownloade bestand (VERVANG DIT DOOR JOUW GETAL)
-spec_id = 1000381196
-
-# 3. Lees het specifieke spectrogram in
-# (Elke kolom is een frequentieband, elke rij is een tijdstip)
+spec_id = 100277663  # VERVANG DIT DOOR JOUW BESTAND
 spec_df = pd.read_parquet(f"data/train_spectrograms/{spec_id}.parquet")
 
-# 4. Koppel de data: filter de grote tabel op precies dit spectrogram
-gekoppelde_metadata = df[df['spectrogram_id'] == spec_id]
+# 2. Data voorbereiden voor de plot
+# Vul ontbrekende waarden op met 0 (een vereiste voordat een model hiermee kan werken)
+spec_df = spec_df.fillna(0)
 
-print(f"Spectrogram {spec_id} ingeladen! Vorm: {spec_df.shape} (Tijdstappen x Frequenties)")
+# Verwijder de 'time' kolom, we willen alleen de intensiteit van de frequenties plotten
+if 'time' in spec_df.columns:
+    spec_data = spec_df.drop(columns=['time']).values
+else:
+    spec_data = spec_df.values
 
-# Print de labels (expert stemmen) die bij dit signaal horen
-print("\nDe expert-labels voor dit specifieke signaal:")
-print(gekoppelde_metadata[['seizure_vote', 'lpd_vote', 'gpd_vote', 'lrda_vote', 'grda_vote', 'other_vote']].head())
+# We transponeren (.T) de matrix zodat tijd op de x-as staat en frequentie op de y-as
+plot_data = spec_data.T
+
+# 3. Het spectrogram plotten als een heatmap
+plt.figure(figsize=(14, 6))
+# cmap='jet' geeft de klassieke thermische kleuren (blauw=laag, rood=hoog)
+plt.imshow(plot_data, aspect='auto', origin='lower', cmap='jet')
+
+plt.colorbar(label='Intensiteit')
+plt.title(f'HMS Spectrogram (ID: {spec_id})')
+plt.ylabel('Frequenties (achtereenvolgens: LL, RL, LP, RP)')
+plt.xlabel('Tijdstappen (vensters van 2 seconden)')
+plt.tight_layout()
+plt.show()
