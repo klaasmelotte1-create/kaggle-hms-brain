@@ -60,27 +60,3 @@ class HMSSpectrogramDataset(Dataset):
         labels = torch.tensor(probs, dtype=torch.float32)
 
         return image, labels
-
-
-if __name__ == "__main__":
-    # Laad de CSV
-    df = pd.read_csv("data/train.csv")
-
-    # 1. Vul hier de getallen in van de bestanden die jij lokaal hebt gedownload!
-    # (bijvoorbeeld de bestanden die we in main.py hebben getest)
-    lokale_ids = [100277663, 1000317312, 1000381196]
-    # 2. Filter de dataset zodat we alleen testen met data die echt op je laptop staat
-    test_df = df[df['spectrogram_id'].isin(lokale_ids)]
-
-    if len(test_df) == 0:
-        print("Fout: De opgegeven ID's komen niet voor in train.csv!")
-    else:
-        # Initialiseer de dataset
-        dataset = HMSSpectrogramDataset(metadata_df=test_df, spectrogram_dir="data/train_spectrograms")
-
-        # Haal nu veilig het eerste item op
-        image, label = dataset[0]
-
-        print(f"Dataset bevat {len(dataset)} items in deze test.")
-        print(f"Vorm van de input-tensor (image): {image.shape}")
-        print(f"Gennormaliseerde labels (kansverdeling): {label}")
