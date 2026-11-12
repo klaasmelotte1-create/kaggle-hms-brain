@@ -1,37 +1,55 @@
 import pandas as pd
-import matplotlib.pyplot as plt
-import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+import torch.optim as optim
+from torch.utils.data import DataLoader
 
-# 1. Data inladen
+# Importeer de bestanden die je net zelf hebt geschreven
+from dataset import HMSSpectrogramDataset
+from model import SimpleSpectrogramCNN
+
+# 1. Lokale data inladen en filteren
 df = pd.read_csv("data/train.csv")
-spec_id = 100277663  # VERVANG DIT DOOR JOUW BESTAND
-spec_df = pd.read_parquet(f"data/train_spectrograms/{spec_id}.parquet")
+lokale_ids = [100277663, 1000317312, 1000381196]  # VUL HIER JE EIGEN GEDOWNLOADE ID'S IN
+lokale_df = df[df['spectrogram_id'].isin(lokale_ids)]
 
-# 2. Data voorbereiden voor de plot
-# Vul ontbrekende waarden op met 0 (een vereiste voordat een model hiermee kan werken)
-spec_df = spec_df.fillna(0)
+# 2. Dataset en DataLoader initialiseren
+dataset = HMSSpectrogramDataset(metadata_df=lokale_df, spectrogram_dir="data/train_spectrograms")
 
-# Verwijder de 'time' kolom, we willen alleen de intensiteit van de frequenties plotten
-if 'time' in spec_df.columns:
-    spec_data = spec_df.drop(columns=['time']).values
-else:
-    spec_data = spec_df.values
+# De DataLoader hakt de data in groepjes van 2 en schudt ze (shuffle)
+dataloader = DataLoader(dataset, batch_size=2, shuffle=True)
 
-# We transponeren (.T) de matrix zodat tijd op de x-as staat en frequentie op de y-as
-plot_data = spec_data.T
+# 3. Model, Loss en Optimizer klaarzetten
+model = SimpleSpectrogramCNN(num_classes=6)
 
-# NIEUW: Logaritmische schaling toepassen
-# (np.log1p berekent log(1 + x), wat voorkomt dat de code vastloopt op log(0))
-plot_data = np.log1p(plot_data)
+# Kaggle gebruikt KL Divergence als metric, dus we trainen daar direct op
+criterion = nn.KLDivLoss(reduction='batchmean')
 
-# 3. Het spectrogram plotten als een heatmap
-plt.figure(figsize=(14, 6))
-# cmap='jet' geeft de klassieke thermische kleuren (blauw=laag, rood=hoog)
-plt.imshow(plot_data, aspect='auto', origin='lower', cmap='jet')
+# De 'Adam' optimizer gaat de gewichten van het netwerk updaten (leren)
+optimizer = optim.Adam(model.parameters(), lr=0.001)
 
-plt.colorbar(label='Intensiteit')
-plt.title(f'HMS Spectrogram (ID: {spec_id})')
-plt.ylabel('Frequenties (achtereenvolgens: LL, RL, LP, RP)')
-plt.xlabel('Tijdstappen (vensters van 2 seconden)')
-plt.tight_layout()
-plt.show()
+# 4. De Trainingsloop
+print("Start lokale training (1 epoch)...")
+model.train()  # Zet het model in 'leer-modus'
+
+for batch_idx, (images, labels) in enumerate(dataloader):
+    # A: Maak het 'geheugen' van de optimizer leeg
+    optimizer.zero_grad()
+
+    # B: Laat het model een voorspelling doen
+    outputs = model(images)
+
+    # C: Zet ruwe output om naar log-kansen (een vereiste voor KLDivLoss in PyTorch)
+    log_probs = F.log_softmax(outputs, dim=1)
+
+    # D: Bereken hoeveel de voorspelling afweek van de expert-labels (foutmarge)
+    loss = criterion(log_probs, labels)
+
+    # E: Pas de wiskundige gewichten in het model aan om beter te worden (backpropagation)
+    loss.backward()
+    optimizer.step()
+
+    print(f"Batch {batch_idx + 1} verwerkt! Huidige foutmarge (Loss): {loss.item():.4f}")
+
+print("Pipeline succesvol getest! Klaar voor Kaggle.")
