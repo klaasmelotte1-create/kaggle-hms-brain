@@ -7,13 +7,16 @@ from torch.utils.data import DataLoader
 
 # LET OP: We importeren NIET meer vanuit lokale bestanden,
 # omdat HMSSpectrogramDataset en SimpleSpectrogramCNN al in de vorige cellen zijn gedefinieerd.
+# Zorg dat SimpleSpectrogramCNN is geüpdatet met de nn.Dropout(p=0.5) laag!
 
 # 1. Dataset inladen
 df = pd.read_csv("/kaggle/input/competitions/hms-harmful-brain-activity-classification/train.csv")
 
+# --- AANGEPAST: is_train=True toegevoegd zodat SpecAugment wordt toegepast ---
 dataset = HMSSpectrogramDataset(
     metadata_df=df,
-    spectrogram_dir="/kaggle/input/competitions/hms-harmful-brain-activity-classification/train_spectrograms"
+    spectrogram_dir="/kaggle/input/competitions/hms-harmful-brain-activity-classification/train_spectrograms",
+    is_train=True
 )
 
 dataloader = DataLoader(dataset, batch_size=32, shuffle=True)
@@ -30,6 +33,8 @@ optimizer = optim.Adam(model.parameters(), lr=0.001)
 
 # 4. De Trainingsloop
 print("Start Kaggle training op de volledige dataset...")
+
+# model.train() zorgt er nu automatisch voor dat je Dropout-laag actief is!
 model.train()
 
 for batch_idx, (images, labels) in enumerate(dataloader):
