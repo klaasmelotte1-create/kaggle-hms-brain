@@ -5,54 +5,58 @@ import torch.nn.functional as F
 import torch.optim as optim
 from torch.utils.data import DataLoader
 
-# LET OP: We importeren NIET meer vanuit lokale bestanden,
-# omdat HMSSpectrogramDataset en SimpleSpectrogramCNN al in de vorige cellen zijn gedefinieerd.
-# Zorg dat SimpleSpectrogramCNN is geüpdatet met de nn.Dropout(p=0.5) laag!
-
-# 1. Dataset inladen
+# 1. Dataset inladen (wordt in ~45 sec volledig in RAM gecachet)
 df = pd.read_csv("/kaggle/input/competitions/hms-harmful-brain-activity-classification/train.csv")
 
-# --- AANGEPAST: is_train=True toegevoegd zodat SpecAugment wordt toegepast ---
 dataset = HMSSpectrogramDataset(
     metadata_df=df,
     spectrogram_dir="/kaggle/input/competitions/hms-harmful-brain-activity-classification/train_spectrograms",
     is_train=True
 )
 
-dataloader = DataLoader(dataset, batch_size=32, shuffle=True)
+dataloader = DataLoader(dataset, batch_size=64, shuffle=True, num_workers=0, pin_memory=True)
 
 # 2. Hardware bepalen
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 print(f"Trainen op: {device}")
 
-# 3. Model initialiseren en naar GPU sturen
+# 3. Model, Loss, Optimizer en Scheduler
+num_epochs = 4
 model = SimpleSpectrogramCNN(num_classes=6).to(device)
 
 criterion = nn.KLDivLoss(reduction='batchmean')
 optimizer = optim.Adam(model.parameters(), lr=0.001)
+scheduler = optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=num_epochs, eta_min=1e-5)
 
-# 4. De Trainingsloop
-print("Start Kaggle training op de volledige dataset...")
-
-# model.train() zorgt er nu automatisch voor dat je Dropout-laag actief is!
+# 4. De Trainingsloop over 4 epochs
+print(f"Start Kaggle training voor {num_epochs} epochs...")
 model.train()
 
-for batch_idx, (images, labels) in enumerate(dataloader):
-    # CRUCIAAL: Stuur de data naar de GPU (cuda)!
-    images = images.to(device)
-    labels = labels.to(device)
+for epoch in range(num_epochs):
+    running_loss = 0.0
+    current_lr = optimizer.param_groups[0]['lr']
+    print(f"\n--- Epoch {epoch + 1}/{num_epochs} (lr: {current_lr:.6f}) ---")
 
-    optimizer.zero_grad()
-    outputs = model(images)
+    for batch_idx, (images, labels) in enumerate(dataloader):
+        images = images.to(device, non_blocking=True)
+        labels = labels.to(device, non_blocking=True)
 
-    log_probs = F.log_softmax(outputs, dim=1)
-    loss = criterion(log_probs, labels)
+        optimizer.zero_grad()
+        outputs = model(images)
 
-    loss.backward()
-    optimizer.step()
+        log_probs = F.log_softmax(outputs, dim=1)
+        loss = criterion(log_probs, labels)
 
-    # Print elke 100 batches een update om het overzichtelijk te houden
-    if batch_idx % 100 == 0:
-        print(f"Batch {batch_idx} verwerkt | Loss: {loss.item():.4f}")
+        loss.backward()
+        optimizer.step()
 
-print("Training voltooid!")
+        running_loss += loss.item()
+
+        if batch_idx % 500 == 0:
+            print(f"Epoch {epoch + 1} | Batch {batch_idx}/{len(dataloader)} | Loss: {loss.item():.4f}")
+
+    scheduler.step()
+    avg_loss = running_loss / len(dataloader)
+    print(f"Einde Epoch {epoch + 1} | Gemiddelde Loss: {avg_loss:.4f}")
+
+print("\nTraining voltooid!")
