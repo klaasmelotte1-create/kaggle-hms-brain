@@ -6,7 +6,8 @@ import torch.nn.functional as F
 class SimpleSpectrogramCNN(nn.Module):
     def __init__(self, num_classes=6):
         super(SimpleSpectrogramCNN, self).__init__()
-        self.conv1 = nn.Conv2d(in_channels=1, out_channels=16, kernel_size=3, padding=1)
+        # AANPASSING 1: 4 invoerkanalen voor de 4 hersenregio's (LL, RL, LP, RP)
+        self.conv1 = nn.Conv2d(in_channels=4, out_channels=16, kernel_size=3, padding=1)
         self.pool = nn.MaxPool2d(kernel_size=2, stride=2)
         self.conv2 = nn.Conv2d(in_channels=16, out_channels=32, kernel_size=3, padding=1)
 
