@@ -5,7 +5,7 @@ import torch.nn.functional as F
 import torch.optim as optim
 from torch.utils.data import DataLoader
 
-# 1. Dataset inladen (wordt in ~45 sec volledig in RAM gecachet)
+# 1. Dataset inladen
 df = pd.read_csv("/kaggle/input/competitions/hms-harmful-brain-activity-classification/train.csv")
 
 dataset = HMSSpectrogramDataset(
@@ -18,17 +18,22 @@ dataloader = DataLoader(dataset, batch_size=32, shuffle=True, num_workers=0, pin
 
 # 2. Hardware bepalen
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-print(f"Trainen op: {device}")
+use_amp = (device.type == 'cuda')
+print(f"Trainen op: {device} (Mixed Precision AMP: {use_amp})")
 
-# 3. Model, Loss, Optimizer en Scheduler
-num_epochs = 4
+# 3. Model, Loss, Optimizer, Scheduler en AMP Scaler
+# AANPASSING 4: opschalen naar 8 epochs zodat CosineAnnealingLR volledig kan convergeren
+num_epochs = 8
 model = SimpleSpectrogramCNN(num_classes=6).to(device)
 
 criterion = nn.KLDivLoss(reduction='batchmean')
 optimizer = optim.Adam(model.parameters(), lr=0.001)
 scheduler = optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=num_epochs, eta_min=1e-5)
 
-# 4. De Trainingsloop over 4 epochs
+# AANPASSING 5: GradScaler voor snelle float16/float32 mixed precision training
+scaler = torch.amp.GradScaler('cuda', enabled=use_amp)
+
+# 4. De Trainingsloop
 print(f"Start Kaggle training voor {num_epochs} epochs...")
 model.train()
 
@@ -42,17 +47,20 @@ for epoch in range(num_epochs):
         labels = labels.to(device, non_blocking=True)
 
         optimizer.zero_grad()
-        outputs = model(images)
 
-        log_probs = F.log_softmax(outputs, dim=1)
-        loss = criterion(log_probs, labels)
+        # AANPASSING 5: forward pass en loss in mixed precision
+        with torch.amp.autocast('cuda', enabled=use_amp):
+            outputs = model(images)
+            log_probs = F.log_softmax(outputs, dim=1)
+            loss = criterion(log_probs, labels)
 
-        loss.backward()
-        optimizer.step()
+        scaler.scale(loss).backward()
+        scaler.step(optimizer)
+        scaler.update()
 
         running_loss += loss.item()
 
-        if batch_idx % 500 == 0:
+        if batch_idx % 250 == 0:
             print(f"Epoch {epoch + 1} | Batch {batch_idx}/{len(dataloader)} | Loss: {loss.item():.4f}")
 
     scheduler.step()
