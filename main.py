@@ -14,7 +14,7 @@ dataset = HMSSpectrogramDataset(
     is_train=True
 )
 
-dataloader = DataLoader(dataset, batch_size=64, shuffle=True, num_workers=0, pin_memory=True)
+dataloader = DataLoader(dataset, batch_size=32, shuffle=True, num_workers=0, pin_memory=True)
 
 # 2. Hardware bepalen
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
